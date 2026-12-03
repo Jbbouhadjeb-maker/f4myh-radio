@@ -170,9 +170,11 @@ HERO
 
     color:#2997ff;
 
-    letter-spacing:8px;
+    letter-spacing:clamp(3px, 1vw, 8px);
 
-    font-size:14px;
+    font-size:clamp(10px, 1.7vw, 14px);
+
+    line-height:1.4;
 
 }
 
@@ -184,13 +186,11 @@ HERO
 .hero h1{
 
 
-    font-size:
-
-    clamp(100px,22vw,280px);
+    font-size:clamp(72px, 18vw, 164px);
 
 
 
-    letter-spacing:-15px;
+    letter-spacing:0.01em;
 
 
     margin:30px 0;
@@ -219,12 +219,12 @@ HERO
 
 .hero h2{
 
-    font-size:
-
-    clamp(40px,7vw,90px);
+    font-size:clamp(34px, 7vw, 64px);
 
 
-    letter-spacing:-5px;
+    letter-spacing:0.01em;
+
+    line-height:1.05;
 
 }
 
@@ -240,7 +240,9 @@ HERO
 
     color:#c7c7cc;
 
-    font-size:22px;
+    font-size:clamp(18px, 3vw, 22px);
+
+    line-height:1.3;
 
 }
 
@@ -943,12 +945,12 @@ footer{
 footer h2{
 
 
-    font-size:
-
-    clamp(100px,20vw,250px);
+    font-size:clamp(72px, 18vw, 164px);
 
 
-    letter-spacing:-15px;
+    letter-spacing:0.01em;
+
+    line-height:.95;
 
 
 }
