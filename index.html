@@ -6,6 +6,9 @@
 <meta charset="UTF-8">
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://a.basemaps.cartocdn.com" crossorigin>
 <meta name="description" content="F4MYH is a personal amateur radio station site featuring a station profile, radio contacts, a public logbook and field reports from amateur radio operations.">
 <link rel="canonical" href="https://jbbouhadjeb-maker.github.io/f4myh-radio/">
 <meta property="og:type" content="website">
@@ -26,7 +29,9 @@ F4MYH | Amateur Radio Station
 
 <!-- Leaflet Map -->
 
-<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+crossorigin="anonymous">
 
 
 </head>
@@ -122,7 +127,7 @@ My Radio Journey
 
 
 <p>
-I am a 17-year-old amateur radio operator passionate about
+I am an amateur radio operator passionate about
 HF communication, satellite reception and antenna engineering.
 Driven by curiosity and technology, I enjoy exploring radio,
 space communication and building my station step by step.
@@ -380,33 +385,6 @@ HF operation from Northern Europe.
 
 
 
-
-
-<div class="event">
-
-
-<span>
-YOTA SUMMER CAMP
-</span>
-
-
-
-<h3>
-Youth on the Air
-</h3>
-
-
-
-<p>
-Representing F4MYH at an international gathering for young radio amateurs, sharing ideas and promoting amateur radio.
-</p>
-
-
-
-</div>
-
-
-
 </div>
 
 
@@ -420,60 +398,6 @@ Representing F4MYH at an international gathering for young radio amateurs, shari
 
 
 
-
-<!-- YOTA SUMMER CAMP -->
-
-<section class="about">
-
-<p class="label">
-04 — YOTA SUMMER CAMP
-</p>
-
-<h2>
-Youth on the Air
-</h2>
-
-<div class="about-grid">
-
-<div>
-
-<p>
-YOTA stands for <strong>Youth on the Air</strong>, an international initiative that brings young amateur radio operators together and encourages the next generation to discover, practise and share amateur radio.
-</p>
-
-<p>
-I took part in the YOTA Summer Camp as <strong>F4MYH</strong>, representing my callsign within this community of young operators. The camp is a place for participants from different countries to connect, exchange ideas and learn from one another through their shared interest in radio.
-</p>
-
-<p>
-For me, this experience is part of the same journey as experimenting with HF communication, satellite reception and antennas: learning by doing, discovering new perspectives and helping keep amateur radio active among younger generations.
-</p>
-
-</div>
-
-<div class="glass">
-
-<h3>
-YOTA Summer Camp
-</h3>
-
-<p>
-Youth on the Air
-</p>
-
-<p>
-An international gathering for young radio amateurs
-</p>
-
-<p>
-Participant callsign: F4MYH
-</p>
-
-</div>
-
-</div>
-
-</section>
 
 <!-- QSO MAP -->
 
@@ -482,7 +406,7 @@ Participant callsign: F4MYH
 
 
 <p class="label">
-05 — QSO NETWORK
+04 — QSO NETWORK
 </p>
 
 
@@ -506,14 +430,18 @@ Global Contacts
 
 </button>
 
+<button class="station-btn" data-station="F4MYH">
+
+F4MYH 🇫🇷
+
+</button>
+
 
 
 </div>
 
 
-
-
-
+<h3 id="station-map-title">9A/F4MYH — Croatia</h3>
 
 <div class="map-container" role="region" aria-label="Carte interactive des contacts radioamateurs">
 
@@ -609,7 +537,7 @@ Longest DX
 
 
 <p class="label">
-06 — PROJECTS
+05 — PROJECTS
 </p>
 
 
@@ -632,7 +560,7 @@ Engineering Projects
 <div class="card">
 
 
-<img src="antenna.jpg" alt="QFH Antenna">
+<picture><source srcset="antenna.webp" type="image/webp"><img src="antenna.jpg" alt="QFH Antenna" width="1732" height="3078" loading="lazy" decoding="async"></picture>
 
 
 
@@ -666,7 +594,7 @@ Design and construction of a satellite reception antenna.
 <div class="card">
 
 
-<img src="meteor.jpg" alt="Meteor Satellite">
+<picture><source srcset="meteor.webp" type="image/webp"><img src="meteor.jpg" alt="Meteor Satellite" width="1169" height="1408" loading="lazy" decoding="async"></picture>
 
 
 
@@ -700,7 +628,7 @@ Receiving images directly from space.
 <div class="card">
 
 
-<img src="finland.jpg" alt="Finland Operation">
+<picture><source srcset="finland.webp" type="image/webp"><img src="finland.jpg" alt="Finland Operation" width="2915" height="5654" loading="lazy" decoding="async"></picture>
 
 
 
@@ -740,7 +668,7 @@ HF operation from Northern Europe.
 
 
 <p class="label">
-07 — GALLERY
+06 — GALLERY
 </p>
 
 
@@ -757,16 +685,19 @@ Station Archive
 <div class="gallery-grid">
 
 
-<img src="qfh-build-2.jpg" alt="QFH construction">
+<picture><source srcset="qfh-build-2.webp" type="image/webp"><img src="qfh-build-2.jpg" alt="QFH construction" width="2268" height="4032" loading="lazy" decoding="async"></picture>
 
 
-<img src="IMG_6353-preview.jpg" alt="Station">
+<picture><source srcset="setup.webp" type="image/webp"><img src="setup.jpg" alt="Radio setup" width="4284" height="5712" loading="lazy" decoding="async"></picture>
 
 
-<img src="qfh-build-1.jpg" alt="Antenna build">
+<picture><source srcset="IMG_6353-preview.webp" type="image/webp"><img src="IMG_6353-preview.jpg" alt="Station" width="4032" height="2268" loading="lazy" decoding="async"></picture>
 
 
-<img src="base.jpg" alt="Base station">
+<picture><source srcset="qfh-build-1.webp" type="image/webp"><img src="qfh-build-1.jpg" alt="Antenna build" width="2984" height="2925" loading="lazy" decoding="async"></picture>
+
+
+<picture><source srcset="base.webp" type="image/webp"><img src="base.jpg" alt="Base station" width="2268" height="4032" loading="lazy" decoding="async"></picture>
 
 
 
@@ -791,7 +722,7 @@ Station Archive
 
 
 <p class="label">
-08 — CONTACT
+07 — CONTACT
 </p>
 
 
@@ -875,7 +806,9 @@ F4MYH
 
 <!-- LEAFLET -->
 
-<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+crossorigin="anonymous"></script>
 
 
 

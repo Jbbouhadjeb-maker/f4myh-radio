@@ -20,7 +20,27 @@ const STATION_CONFIG = {
 
         lat:43.5081,
 
-        lon:16.4402
+        lon:16.4402,
+
+        logbook:"./logbook.adi",
+        mapId:"map",
+        statsPrefix:""
+
+    },
+
+    "F4MYH": {
+
+        callsign:"F4MYH",
+
+        country:"France",
+
+        lat:48.8566,
+
+        lon:2.3522,
+
+        logbook:"./logbook-f4myh.adi",
+        mapId:"map",
+        statsPrefix:""
 
     }
 
@@ -43,6 +63,11 @@ let layers=[];
 let qsoData=[];
 
 let callsignDB={};
+
+const CALLSIGN_CACHE_KEY = "f4myh.callsign-grid-cache.v1";
+const CALLSIGN_CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
+const HAMDB_ENDPOINT = "https://api.hamdb.org";
+let callsignMisses = {};
 
 
 
@@ -174,8 +199,21 @@ async function loadCallsignDatabase(){
 
 
 
-        callsignDB =
-        await response.json();
+        callsignDB = await response.json();
+
+        try{
+            const cached = JSON.parse(
+                localStorage.getItem(CALLSIGN_CACHE_KEY) || "{}"
+            );
+            if(cached.entries && Date.now() - cached.savedAt < CALLSIGN_CACHE_TTL){
+                callsignDB = {...callsignDB, ...cached.entries};
+                callsignMisses = cached.misses || {};
+            }else if(!cached.entries){
+                callsignDB = {...callsignDB, ...cached};
+            }
+        }catch(error){
+            console.log("Local callsign cache unavailable");
+        }
 
 
 
@@ -894,19 +932,194 @@ function getPrefix(call){
 ========================================== */
 
 
-async function getCallsignCoordinates(call){
+function maidenheadToCoordinates(locator){
+
+    const grid = String(locator || "").trim().toUpperCase();
+
+    if(!/^[A-R]{2}[0-9]{2}([A-X]{2})?$/.test(grid))
+        return null;
+
+    let lon = (grid.charCodeAt(0)-65)*20 - 180;
+    let lat = (grid.charCodeAt(1)-65)*10 - 90;
+
+    lon += Number(grid[2])*2;
+    lat += Number(grid[3]);
+
+    if(grid.length === 6){
+        lon += (grid.charCodeAt(4)-65)*(5/60) + 2.5/60;
+        lat += (grid.charCodeAt(5)-65)*(2.5/60) + 1.25/60;
+    }else{
+        lon += 1;
+        lat += .5;
+    }
+
+    return {lat,lon,grid,source:"gridsquare"};
+
+}
+
+
+function escapeHTML(value){
+    return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/\"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+}
+
+
+function formatFrequency(value){
+    const number = Number(value);
+    return Number.isFinite(number)
+        ? number.toFixed(3).replace(/0+$/, "").replace(/\.$/, "")
+        : "—";
+}
+
+
+function saveCallsignCache(){
+    try{
+        const gridEntries = Object.fromEntries(
+            Object.entries(callsignDB).filter(([, value]) => value?.grid)
+        );
+        localStorage.setItem(CALLSIGN_CACHE_KEY, JSON.stringify({
+            savedAt:Date.now(),
+            entries:gridEntries,
+            misses:callsignMisses
+        }));
+    }catch(error){
+        console.log("Unable to save callsign cache");
+    }
+}
+
+
+function extractHamDBCoordinates(payload){
+    const callsign = payload?.hamdb?.callsign || payload?.callsign || payload;
+    if(!callsign || typeof callsign !== "object")
+        return null;
+
+    const grid = String(
+        callsign.grid || callsign.gridsquare || callsign.gridSquare || ""
+    ).trim().toUpperCase();
+    const gridCoords = maidenheadToCoordinates(grid);
+    const lat = Number(callsign.lat ?? callsign.latitude);
+    const lon = Number(callsign.lon ?? callsign.longitude);
+
+    if(gridCoords){
+        return {
+            ...gridCoords,
+            country: callsign.country || "Unknown",
+            source: "hamdb"
+        };
+    }
+
+    if(Number.isFinite(lat) && Number.isFinite(lon)){
+        return {
+            lat,
+            lon,
+            country: callsign.country || "Unknown",
+            source: "hamdb"
+        };
+    }
+
+    return null;
+}
+
+
+async function lookupCallsignGrid(call){
+    try{
+        const response = await fetch(
+            `${HAMDB_ENDPOINT}/${encodeURIComponent(call)}/json/f4myh`,
+            {signal: AbortSignal.timeout(3500)}
+        );
+        if(!response.ok)
+            return null;
+        return extractHamDBCoordinates(await response.json());
+    }catch(error){
+        return null;
+    }
+}
+
+
+async function enrichMissingGridSquares(){
+    const candidates = [...new Set(
+        qsoData
+            .filter(qso => !qso.grid && !callsignDB[qso.call]?.grid)
+            .map(qso => qso.call)
+    )];
+
+    if(!candidates.length)
+        return;
+
+    const results = [];
+    let cursor = 0;
+    const worker = async () => {
+        while(cursor < candidates.length){
+            const call = candidates[cursor++];
+            const coords = await lookupCallsignGrid(call);
+            if(coords){
+                callsignDB[call] = {...callsignDB[call], ...coords};
+                results.push(call);
+            }
+        }
+    };
+
+    await Promise.all(
+        Array.from({length: Math.min(4, candidates.length)}, worker)
+    );
+
+    if(!results.length)
+        return;
+
+    qsoData.forEach(qso => {
+        const coords = callsignDB[qso.call];
+        if(!coords?.grid)
+            return;
+        qso.lat = coords.lat;
+        qso.lon = coords.lon;
+        qso.grid = coords.grid;
+        qso.locationSource = coords.source || "hamdb";
+        const prefix = getPrefix(qso.call);
+        qso.country = prefix ? PREFIX_DATABASE[prefix][0] : (coords.country || qso.country);
+        qso.distance = calculateDistance(
+            qso.stationLat,
+            qso.stationLon,
+            qso.lat,
+            qso.lon
+        );
+    });
+
+    saveCallsignCache();
+    console.log("Grid Squares enrichis en arrière-plan:", results.length);
+    displayQSOs({fitBounds:false});
+}
+
+
+async function getCallsignCoordinates(call,grid){
 
 
     call = normalizeCall(call);
+
+    const gridCoords = maidenheadToCoordinates(grid);
+
+    if(gridCoords){
+        const prefix = getPrefix(call);
+        return {
+            ...gridCoords,
+            country: prefix ? PREFIX_DATABASE[prefix][0] : "Unknown"
+        };
+    }
 
 
 
     // Base locale en priorité
 
     if(callsignDB[call]){
-
-
-        return callsignDB[call];
+        const prefix = getPrefix(call);
+        return {
+            ...callsignDB[call],
+            country: prefix ? PREFIX_DATABASE[prefix][0] : callsignDB[call].country,
+            source: callsignDB[call].source || "database"
+        };
 
 
     }
@@ -992,7 +1205,12 @@ async function getCallsignCoordinates(call){
 function initMap(){
 
 
-    map = L.map("map")
+    map = L.map("map",{
+        preferCanvas:true,
+        zoomAnimation:true,
+        fadeAnimation:true,
+        markerZoomAnimation:true
+    })
 
     .setView(
 
@@ -1290,7 +1508,8 @@ station
 
         await getCallsignCoordinates(
 
-            rawCall
+            rawCall,
+            getADIF(record,"gridsquare")
 
         );
 
@@ -1351,6 +1570,12 @@ station
 
             lon:
             coords.lon,
+
+            grid:
+            coords.grid || "",
+
+            locationSource:
+            coords.source || "prefix",
 
 
 
@@ -1441,15 +1666,8 @@ station
 
 
 
-    console.log(
-
-        qsoData
-
-    );
-
-
-
     displayQSOs();
+    void enrichMissingGridSquares();
 
 
 
@@ -1561,10 +1779,14 @@ async function loadADIF(){
 ========================================== */
 
 
-function displayQSOs(){
+function displayQSOs({fitBounds = true} = {}){
 
 
     clearLayers();
+
+    const qsoLayer = L.featureGroup();
+    const lineSegments = [];
+    const markerRenderer = L.canvas({padding:0.5});
 
 
 
@@ -1572,17 +1794,21 @@ function displayQSOs(){
 
 
 
-        const marker =
+        const marker = L.circleMarker(
+            [qso.lat, qso.lon],
+            {
+                radius:6,
+                color:"#ffffff",
+                weight:1,
+                fillColor:"#2997ff",
+                fillOpacity:0.95,
+                renderer:markerRenderer
+            }
+        );
 
-        L.marker([
-
-            qso.lat,
-
-            qso.lon
-
-        ])
-
-        .addTo(map);
+        const locationDetails = qso.grid
+            ? `<br>Grid : ${qso.grid}<br><small>Position estimée au centre de la grille</small>`
+            : `<br><small>Position estimée depuis le préfixe du callsign</small>`;
 
 
 
@@ -1620,6 +1846,8 @@ function displayQSOs(){
         Distance :
         ${qso.distance} km
 
+        ${locationDetails}
+
         `);
 
 
@@ -1629,60 +1857,31 @@ function displayQSOs(){
 
 
 
-        const line =
+        lineSegments.push([
+            [qso.stationLat, qso.stationLon],
+            [qso.lat, qso.lon]
+        ]);
 
-        L.polyline(
-
-        [
-
-            [
-
-                qso.stationLat,
-
-                qso.stationLon
-
-            ],
-
-            [
-
-                qso.lat,
-
-                qso.lon
-
-            ]
-
-        ],
-
-        {
-
-            color:"#2997ff",
-
-            weight:2,
-
-            opacity:0.7
-
-        }
-
-        )
-
-        .addTo(map);
+        qsoLayer.addLayer(marker);
 
 
 
-
-
-
-        layers.push(
-
-            marker,
-
-            line
-
-        );
 
 
 
     });
+
+    if(lineSegments.length){
+        qsoLayer.addLayer(L.polyline(lineSegments, {
+            color:"#2997ff",
+            weight:2,
+            opacity:0.7,
+            renderer:L.canvas()
+        }));
+    }
+
+    qsoLayer.addTo(map);
+    layers.push(qsoLayer);
 
 
 
@@ -1701,7 +1900,7 @@ function displayQSOs(){
 
     // Zoom automatique
 
-    if(qsoData.length){
+    if(fitBounds && qsoData.length){
 
 
 
@@ -1904,6 +2103,218 @@ function updateStats(){
 ========================================== */
 
 
+const stationViews = {};
+let activeStation = "9A/F4MYH";
+let sharedMap = null;
+
+
+function createStationView(station){
+    const config = STATION_CONFIG[station];
+    if(!sharedMap){
+        sharedMap = L.map(config.mapId, {
+            preferCanvas:true,
+            zoomAnimation:true,
+            fadeAnimation:true,
+            markerZoomAnimation:true
+        }).setView([config.lat, config.lon], 3);
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            attribution:"© OpenStreetMap contributors"
+        }).addTo(sharedMap);
+    }
+    const view = {
+        map:sharedMap,
+        layers:[],
+        qsoData:[]
+    };
+    stationViews[station] = view;
+    if(station === activeStation)
+        setTimeout(() => view.map.invalidateSize(), 300);
+    return view;
+}
+
+
+function clearStationView(view){
+    view.layers.forEach(layer => view.map.removeLayer(layer));
+    view.layers = [];
+}
+
+
+function updateStationStats(station){
+    const config = STATION_CONFIG[station];
+    const view = stationViews[station];
+    const suffix = config.statsPrefix;
+    const qsoNumber = document.getElementById(`qso-number${suffix}`);
+    const countryNumber = document.getElementById(`country-number${suffix}`);
+    const dxNumber = document.getElementById(`dx-number${suffix}`);
+    if(qsoNumber) qsoNumber.textContent = view.qsoData.length;
+    if(countryNumber){
+        countryNumber.textContent = new Set(
+            view.qsoData
+                .filter(qso => qso.country && qso.country !== "Unknown")
+                .map(qso => qso.country)
+        ).size;
+    }
+    if(dxNumber){
+        const longest = view.qsoData.reduce(
+            (max, qso) => Number.isFinite(qso.distance) ? Math.max(max, qso.distance) : max,
+            0
+        );
+        dxNumber.textContent = `${longest} km`;
+    }
+}
+
+
+function renderStation(station, {fitBounds = true} = {}){
+    const config = STATION_CONFIG[station];
+    const view = stationViews[station];
+    Object.values(stationViews).forEach(clearStationView);
+    const title = document.getElementById("station-map-title");
+    if(title)
+        title.textContent = `${station} — ${config.country}`;
+    const qsoLayer = L.featureGroup();
+    const lineSegments = [];
+    const renderer = L.canvas({padding:0.5});
+
+    view.qsoData.forEach(qso => {
+        if(!Number.isFinite(qso.lat) || !Number.isFinite(qso.lon)) return;
+        const marker = L.circleMarker([qso.lat, qso.lon], {
+            radius:6, color:"#ffffff", weight:1,
+            fillColor:"#2997ff", fillOpacity:0.95, renderer
+        });
+        const locationDetails = qso.grid
+            ? `<br><strong>Grid Square :</strong> ${escapeHTML(qso.grid)}<br><small>${qso.locationSource === "hamdb" ? "Position issue de HamDB" : "Position estimée au centre de la grille"}</small>`
+            : `<br><small>Position estimée depuis le préfixe du callsign</small>`;
+        marker.bindPopup(`
+            <h3>${escapeHTML(qso.call)}</h3>
+            <strong>Station :</strong> ${escapeHTML(qso.stationCallsign)}<br>
+            <strong>Pays :</strong> ${escapeHTML(qso.country)}<br>
+            <strong>Bande :</strong> ${escapeHTML(qso.band || "—")}<br>
+            <strong>Fréquence :</strong> ${formatFrequency(qso.frequency)} MHz<br>
+            <strong>Mode :</strong> ${escapeHTML(qso.mode || "—")}${qso.submode ? ` (${escapeHTML(qso.submode)})` : ""}<br>
+            <strong>RST envoyé :</strong> ${escapeHTML(qso.rstSent || "—")}<br>
+            <strong>RST reçu :</strong> ${escapeHTML(qso.rstReceived || "—")}<br>
+            <strong>Date :</strong> ${escapeHTML(qso.date || "—")}<br>
+            <strong>Heure :</strong> ${escapeHTML(qso.time || "—")} UTC<br>
+            <strong>Distance :</strong> ${qso.distance} km
+            ${locationDetails}
+        `);
+        qsoLayer.addLayer(marker);
+        lineSegments.push([[qso.stationLat, qso.stationLon], [qso.lat, qso.lon]]);
+    });
+
+    if(lineSegments.length){
+        qsoLayer.addLayer(L.polyline(lineSegments, {
+            color:"#2997ff", weight:2, opacity:0.7, renderer
+        }));
+    }
+    qsoLayer.addTo(view.map);
+    view.layers.push(qsoLayer);
+    updateStationStats(station);
+
+    if(fitBounds && view.qsoData.length){
+        const bounds = L.latLngBounds();
+        view.qsoData
+            .filter(qso => Number.isFinite(qso.lat) && Number.isFinite(qso.lon))
+            .forEach(qso => bounds.extend([qso.lat, qso.lon]));
+        bounds.extend([config.lat, config.lon]);
+        view.map.fitBounds(bounds, {padding:[50, 50]});
+    }else if(!view.qsoData.length){
+        view.map.setView([config.lat, config.lon], 4);
+    }
+
+    setTimeout(() => view.map.invalidateSize(), 800);
+}
+
+
+async function parseStationADIF(data, station){
+    const config = STATION_CONFIG[station];
+    const view = stationViews[station];
+    view.qsoData = [];
+    for(const record of data.split(/<eor>/i)){
+        if(!record.toLowerCase().includes("<call")) continue;
+        const rawCall = getADIF(record, "call");
+        if(!rawCall) continue;
+        const coords = await getCallsignCoordinates(rawCall, getADIF(record, "gridsquare"));
+        const resolvedCoords = coords || {
+            country:"Unknown",
+            lat:null,
+            lon:null,
+            source:"unknown"
+        };
+        view.qsoData.push({
+            station,
+            stationCallsign:getADIF(record, "station_callsign") || station,
+            call:normalizeCall(rawCall),
+            country:resolvedCoords.country || config.country,
+            lat:resolvedCoords.lat, lon:resolvedCoords.lon, grid:resolvedCoords.grid || "",
+            locationSource:resolvedCoords.source || "prefix",
+            band:getADIF(record, "band"), frequency:getADIF(record, "freq"),
+            mode:getADIF(record, "mode"), submode:getADIF(record, "submode"),
+            rstSent:getADIF(record, "rst_sent"), rstReceived:getADIF(record, "rst_rcvd"),
+            date:getADIF(record, "qso_date"), time:getADIF(record, "time_on"),
+            distance:Number.isFinite(resolvedCoords.lat) && Number.isFinite(resolvedCoords.lon)
+                ? calculateDistance(config.lat, config.lon, resolvedCoords.lat, resolvedCoords.lon)
+                : null,
+            stationLat:config.lat, stationLon:config.lon
+        });
+    }
+    console.log(`${station}: ${view.qsoData.length} QSO affichables`);
+    if(station === activeStation)
+        renderStation(station);
+    void enrichStationMissingGridSquares(station);
+}
+
+
+async function enrichStationMissingGridSquares(station){
+    const view = stationViews[station];
+    const candidates = [...new Set(view.qsoData
+        .filter(qso => !qso.grid && !callsignDB[qso.call]?.grid && !callsignMisses[qso.call])
+        .map(qso => qso.call))];
+    if(!candidates.length) return;
+    const results = [];
+    let cursor = 0;
+    const worker = async () => {
+        while(cursor < candidates.length){
+            const call = candidates[cursor++];
+            const coords = await lookupCallsignGrid(call);
+            if(coords){
+                callsignDB[call] = {...callsignDB[call], ...coords};
+                results.push(call);
+            }else{
+                callsignMisses[call] = Date.now();
+            }
+        }
+    };
+    await Promise.all(Array.from({length:Math.min(4, candidates.length)}, worker));
+    if(!results.length) return;
+    view.qsoData.forEach(qso => {
+        const coords = callsignDB[qso.call];
+        if(!Number.isFinite(coords?.lat) || !Number.isFinite(coords?.lon)) return;
+        qso.lat = coords.lat; qso.lon = coords.lon; qso.grid = coords.grid;
+        const prefix = getPrefix(qso.call);
+        qso.country = prefix ? PREFIX_DATABASE[prefix][0] : (coords.country || qso.country);
+        qso.distance = calculateDistance(qso.stationLat, qso.stationLon, qso.lat, qso.lon);
+    });
+    saveCallsignCache();
+    if(station === activeStation)
+        renderStation(station, {fitBounds:false});
+}
+
+
+async function loadStationLogbook(station){
+    const config = STATION_CONFIG[station];
+    try{
+        const response = await fetch(config.logbook);
+        if(!response.ok) throw new Error(`Journal introuvable : ${config.logbook}`);
+        await parseStationADIF(await response.text(), station);
+    }catch(error){
+        console.error(`${station}:`, error);
+        if(station === activeStation)
+            renderStation(station);
+    }
+}
+
+
 async function startSystem(){
 
 
@@ -1922,13 +2333,15 @@ async function startSystem(){
 
 
 
-    initMap();
+    Object.keys(STATION_CONFIG).forEach(createStationView);
 
 
 
 
 
-    await loadADIF();
+    await Promise.all(
+        Object.keys(STATION_CONFIG).map(loadStationLogbook)
+    );
 
 
 
@@ -1939,6 +2352,32 @@ async function startSystem(){
 
 
 startSystem();
+
+
+function selectStation(station){
+    if(!stationViews[station])
+        return;
+
+    activeStation = station;
+    document.querySelectorAll(".station-btn").forEach(button => {
+        const selected = button.dataset.station === station;
+        button.classList.toggle("active", selected);
+        button.setAttribute("aria-pressed", String(selected));
+    });
+    renderStation(station);
+    document.getElementById("map")?.scrollIntoView({
+        behavior:"smooth",
+        block:"center"
+    });
+}
+
+
+document.querySelectorAll(".station-btn").forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.station === activeStation));
+    button.addEventListener("click", () => {
+        selectStation(button.dataset.station);
+    });
+});
 
 
 
